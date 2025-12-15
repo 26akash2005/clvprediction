@@ -1,0 +1,76 @@
+# Customer Lifetime Value (CLV) Prediction using Linear Regression
+
+import pandas as pd
+import datetime as dt
+import matplotlib.pyplot as plt
+from sklearn.model_selection import train_test_split
+from sklearn.linear_model import LinearRegression
+from sklearn.metrics import r2_score, mean_absolute_error,root_mean_squared_error
+
+
+# Step 1: Load dataset
+df = pd.read_excel("Online Retail.xlsx")
+
+# Step 2: Data cleaning
+df = df.dropna(subset=['CustomerID'])
+df = df[df['Quantity'] > 0]
+df['TotalPrice'] = df['Quantity'] * df['UnitPrice']
+
+# Step 3: Define snapshot date (the day after the latest transaction)
+snapshot_date = df['InvoiceDate'].max() + dt.timedelta(days=1)
+
+# Step 4: Calculate RFM values
+rfm = df.groupby('CustomerID').agg({
+    'InvoiceDate': lambda x: (snapshot_date - x.max()).days,  # Recency
+    'InvoiceNo': 'nunique',                                   # Frequency
+    'TotalPrice': 'sum'                                       # Monetary
+}).reset_index()
+
+rfm.rename(columns={'InvoiceDate': 'Recency',
+                    'InvoiceNo': 'Frequency',
+                    'TotalPrice': 'Monetary'}, inplace=True)
+
+# Step 5: Define features (X) and target (y)
+X = rfm[['Recency', 'Frequency']]     # Input features
+y = rfm['Monetary']                   # Target variable (future CLV)
+
+# Step 6: Split data for training and testing
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# Step 7: Train Linear Regression model
+model = LinearRegression()
+model.fit(X_train, y_train)
+y_pred=model.predict(X_test)
+
+# Step 8: Predict CLV for all customers
+rfm['Predicted_CLV'] = model.predict(X)
+
+# Step 9: Evaluate model performance
+r2 = r2_score(y_test, y_pred)
+mae = mean_absolute_error(y_test,y_pred)
+rmse = root_mean_squared_error(y_test,y_pred)
+print(f"\nModel Performance:")
+print(f"R² Score: {r2:.2f}")
+print(f"Mean Absolute Error: {mae:.2f}")
+print(f"root mean squared error: {rmse:.2f}")
+
+
+# Step 10: Display top 10 customers based on Predicted CLV
+top_customers = rfm.sort_values(by='Predicted_CLV', ascending=False).head(10)
+
+print("\nTop 10 Customers Based on Predicted CLV:\n")
+print(top_customers[['CustomerID', 'Recency', 'Frequency', 'Monetary', 'Predicted_CLV']])
+
+
+plt.figure(figsize=(8,6))
+plt.scatter(y_test, y_pred, alpha=0.6, color='blue', label='Predicted vs Actual')
+# Perfect prediction line: y = x
+min_val = min(y_test.min(), y_pred.min())
+max_val = max(y_test.max(), y_pred.max())
+plt.plot([min_val, max_val], [min_val, max_val], 'r--', linewidth=2, label='Perfect Prediction')
+plt.xlabel("Actual CLV")
+plt.ylabel("Predicted CLV")
+plt.title("Actual vs Predicted CLV")
+plt.legend()
+plt.show()
+
